@@ -114,42 +114,34 @@ class ListenSummary {
 }
 
 @DriftDatabase(
-  tables: [
-    Tracks,
-    Playlists,
-    PlaylistTracks,
-    Liked,
-    History,
-    Downloads,
-    Plays,
-  ],
+  tables: [Tracks, Playlists, PlaylistTracks, Liked, History, Downloads, Plays],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? driftDatabase(name: 'yumusic'));
+    : super(executor ?? driftDatabase(name: 'yumusic'));
 
   @override
   int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.createTable(plays);
-            // Riwayat yang sudah ada dihitung sebagai satu putaran per lagu.
-            await customStatement(
-              'INSERT INTO plays (track_id, played_at) '
-              'SELECT track_id, played_at FROM history',
-            );
-          }
-        },
-      );
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(plays);
+        // Riwayat yang sudah ada dihitung sebagai satu putaran per lagu.
+        await customStatement(
+          'INSERT INTO plays (track_id, played_at) '
+          'SELECT track_id, played_at FROM history',
+        );
+      }
+    },
+  );
 
   // ---- Statistik ---------------------------------------------------------
 
   Future<void> recordPlay(String trackId, {DateTime? at}) => into(plays).insert(
-        PlaysCompanion.insert(trackId: trackId, playedAt: at ?? DateTime.now()),
-      );
+    PlaysCompanion.insert(trackId: trackId, playedAt: at ?? DateTime.now()),
+  );
 
   /// Lagu paling sering diputar sejak [since] (semua waktu bila null).
   Stream<List<TrackStat>> watchTopTracks({DateTime? since, int limit = 50}) =>
@@ -164,11 +156,11 @@ class AppDatabase extends _$AppDatabase {
         ],
         readsFrom: {plays, tracks},
       ).watch().map(
-            (rows) => [
-              for (final r in rows)
-                TrackStat(_toTrack(tracks.map(r.data)), r.read<int>('c')),
-            ],
-          );
+        (rows) => [
+          for (final r in rows)
+            TrackStat(_toTrack(tracks.map(r.data)), r.read<int>('c')),
+        ],
+      );
 
   Stream<List<ArtistStat>> watchTopArtists({DateTime? since, int limit = 5}) =>
       customSelect(
@@ -183,17 +175,18 @@ class AppDatabase extends _$AppDatabase {
         ],
         readsFrom: {plays, tracks},
       ).watch().map(
-            (rows) => [
-              for (final r in rows)
-                ArtistStat(
-                  r.read<String>('artist'),
-                  r.read<int>('c'),
-                  r.readNullable<String>('cover'),
-                ),
-            ],
-          );
+        (rows) => [
+          for (final r in rows)
+            ArtistStat(
+              r.read<String>('artist'),
+              r.read<int>('c'),
+              r.readNullable<String>('cover'),
+            ),
+        ],
+      );
 
-  Stream<ListenSummary> watchSummary({DateTime? since}) => customSelect(
+  Stream<ListenSummary> watchSummary({DateTime? since}) =>
+      customSelect(
         'SELECT COUNT(*) AS plays, COUNT(DISTINCT p.track_id) AS songs, '
         'COUNT(DISTINCT t.artist) AS artists, '
         'COALESCE(SUM(t.duration_sec), 0) AS secs '
@@ -202,33 +195,63 @@ class AppDatabase extends _$AppDatabase {
         variables: [Variable.withDateTime(since ?? DateTime(1970))],
         readsFrom: {plays, tracks},
       ).watchSingle().map(
-            (r) => ListenSummary(
-              plays: r.read<int>('plays'),
-              songs: r.read<int>('songs'),
-              artists: r.read<int>('artists'),
-              minutes: r.read<int>('secs') ~/ 60,
-            ),
+        (r) => ListenSummary(
+          plays: r.read<int>('plays'),
+          songs: r.read<int>('songs'),
+          artists: r.read<int>('artists'),
+          minutes: r.read<int>('secs') ~/ 60,
+        ),
+      );
+
+  /// Semua putaran di rentang [from, to), terlama dulu. Untuk Wrapped.
+  Future<List<(Track, DateTime)>> playsBetween(DateTime from, DateTime to) =>
+      (select(plays)
+              .join([innerJoin(tracks, tracks.id.equalsExp(plays.trackId))])
+            ..where(
+              plays.playedAt.isBiggerOrEqualValue(from) &
+                  plays.playedAt.isSmallerThanValue(to),
+            )
+            ..orderBy([OrderingTerm.asc(plays.playedAt)]))
+          .get()
+          .then(
+            (rows) => [
+              for (final r in rows)
+                (_toTrack(r.readTable(tracks)), r.readTable(plays).playedAt),
+            ],
           );
+
+  /// Tahun-tahun yang punya putaran, terbaru dulu.
+  Future<List<int>> playYears() async {
+    final first = plays.playedAt.min();
+    final last = plays.playedAt.max();
+    final row = await (selectOnly(
+      plays,
+    )..addColumns([first, last])).getSingle();
+    final a = row.read(first);
+    final b = row.read(last);
+    if (a == null || b == null) return [];
+    return [for (var y = b.year; y >= a.year; y--) y];
+  }
 
   // ---- Track -------------------------------------------------------------
 
   Track _toTrack(TrackRow r) => Track(
-        id: r.id,
-        title: r.title,
-        artist: r.artist,
-        durationSec: r.durationSec,
-        thumbnailUrl: r.thumbnailUrl,
-      );
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    durationSec: r.durationSec,
+    thumbnailUrl: r.thumbnailUrl,
+  );
 
   Future<void> upsertTrack(Track t) => into(tracks).insertOnConflictUpdate(
-        TracksCompanion.insert(
-          id: t.id,
-          title: t.title,
-          artist: t.artist,
-          durationSec: t.durationSec,
-          thumbnailUrl: t.thumbnailUrl,
-        ),
-      );
+    TracksCompanion.insert(
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      durationSec: t.durationSec,
+      thumbnailUrl: t.thumbnailUrl,
+    ),
+  );
 
   List<Track> _tracksOf(List<TypedResult> rows) =>
       rows.map((r) => _toTrack(r.readTable(tracks))).toList();
@@ -245,17 +268,17 @@ class AppDatabase extends _$AppDatabase {
       'FROM playlists p ORDER BY p.created_at DESC, p.id DESC',
       readsFrom: {playlists, playlistTracks, tracks},
     ).watch().map(
-          (rows) => rows
-              .map(
-                (r) => PlaylistInfo(
-                  id: r.read<int>('id'),
-                  name: r.read<String>('name'),
-                  count: r.read<int>('c'),
-                  coverUrl: r.readNullable<String>('cover'),
-                ),
-              )
-              .toList(),
-        );
+      (rows) => rows
+          .map(
+            (r) => PlaylistInfo(
+              id: r.read<int>('id'),
+              name: r.read<String>('name'),
+              count: r.read<int>('c'),
+              coverUrl: r.readNullable<String>('cover'),
+            ),
+          )
+          .toList(),
+    );
   }
 
   Stream<PlaylistRow?> watchPlaylist(int id) =>
@@ -270,19 +293,19 @@ class AppDatabase extends _$AppDatabase {
       );
 
   Future<void> renamePlaylist(int id, String name) =>
-      (update(playlists)..where((p) => p.id.equals(id)))
-          .write(PlaylistsCompanion(name: Value(name)));
+      (update(playlists)..where((p) => p.id.equals(id))).write(
+        PlaylistsCompanion(name: Value(name)),
+      );
 
   Future<void> deletePlaylist(int id) => transaction(() async {
-        await (delete(playlistTracks)..where((p) => p.playlistId.equals(id)))
-            .go();
-        await (delete(playlists)..where((p) => p.id.equals(id))).go();
-      });
+    await (delete(playlistTracks)..where((p) => p.playlistId.equals(id))).go();
+    await (delete(playlists)..where((p) => p.id.equals(id))).go();
+  });
 
   JoinedSelectStatement<HasResultSet, dynamic> _playlistTracksQuery(int id) =>
-      select(playlistTracks).join([
-        innerJoin(tracks, tracks.id.equalsExp(playlistTracks.trackId)),
-      ])
+      select(
+          playlistTracks,
+        ).join([innerJoin(tracks, tracks.id.equalsExp(playlistTracks.trackId))])
         ..where(playlistTracks.playlistId.equals(id))
         ..orderBy([OrderingTerm.asc(playlistTracks.position)]);
 
@@ -297,15 +320,16 @@ class AppDatabase extends _$AppDatabase {
   Future<int> addToPlaylist(int playlistId, List<Track> items) =>
       transaction(() async {
         final maxExpr = playlistTracks.position.max();
-        final row = await (selectOnly(playlistTracks)
-              ..addColumns([maxExpr])
-              ..where(playlistTracks.playlistId.equals(playlistId)))
-            .getSingle();
+        final row =
+            await (selectOnly(playlistTracks)
+                  ..addColumns([maxExpr])
+                  ..where(playlistTracks.playlistId.equals(playlistId)))
+                .getSingle();
         var next = (row.read(maxExpr) ?? -1) + 1;
         final present = {
-          for (final r in await (select(playlistTracks)
-                ..where((p) => p.playlistId.equals(playlistId)))
-              .get())
+          for (final r in await (select(
+            playlistTracks,
+          )..where((p) => p.playlistId.equals(playlistId))).get())
             r.trackId,
         };
         var added = 0;
@@ -325,21 +349,16 @@ class AppDatabase extends _$AppDatabase {
       });
 
   Future<void> removeFromPlaylist(int playlistId, String trackId) =>
-      (delete(playlistTracks)
-            ..where(
-              (p) =>
-                  p.playlistId.equals(playlistId) & p.trackId.equals(trackId),
-            ))
+      (delete(playlistTracks)..where(
+            (p) => p.playlistId.equals(playlistId) & p.trackId.equals(trackId),
+          ))
           .go();
 
   // ---- Disukai -----------------------------------------------------------
 
   Stream<List<Track>> watchLiked() => (select(liked).join([
-        innerJoin(tracks, tracks.id.equalsExp(liked.trackId)),
-      ])
-            ..orderBy([OrderingTerm.desc(liked.likedAt)]))
-          .watch()
-          .map(_tracksOf);
+    innerJoin(tracks, tracks.id.equalsExp(liked.trackId)),
+  ])..orderBy([OrderingTerm.desc(liked.likedAt)])).watch().map(_tracksOf);
 
   Stream<bool> watchIsLiked(String trackId) =>
       (select(liked)..where((l) => l.trackId.equals(trackId)))
@@ -359,9 +378,9 @@ class AppDatabase extends _$AppDatabase {
 
   // ---- Riwayat -----------------------------------------------------------
 
-  Stream<List<Track>> watchHistory() => (select(history).join([
-        innerJoin(tracks, tracks.id.equalsExp(history.trackId)),
-      ])
+  Stream<List<Track>> watchHistory() =>
+      (select(history)
+              .join([innerJoin(tracks, tracks.id.equalsExp(history.trackId))])
             ..orderBy([
               OrderingTerm.desc(history.playedAt),
               OrderingTerm.desc(history.id),
@@ -372,40 +391,34 @@ class AppDatabase extends _$AppDatabase {
   /// Mencatat lagu ke riwayat; hanya [historyLimit] entri terakhir disimpan
   /// dan satu lagu hanya muncul sekali (yang terbaru).
   Future<void> addHistory(Track t, {DateTime? at}) => transaction(() async {
-        await upsertTrack(t);
-        await (delete(history)..where((h) => h.trackId.equals(t.id))).go();
-        await into(history).insert(
-          HistoryCompanion.insert(
-            trackId: t.id,
-            playedAt: at ?? DateTime.now(),
-          ),
-        );
-        await customUpdate(
-          'DELETE FROM history WHERE id NOT IN '
-          '(SELECT id FROM history ORDER BY played_at DESC, id DESC LIMIT ?)',
-          variables: [Variable.withInt(historyLimit)],
-          updates: {history},
-          updateKind: UpdateKind.delete,
-        );
-      });
+    await upsertTrack(t);
+    await (delete(history)..where((h) => h.trackId.equals(t.id))).go();
+    await into(history).insert(
+      HistoryCompanion.insert(trackId: t.id, playedAt: at ?? DateTime.now()),
+    );
+    await customUpdate(
+      'DELETE FROM history WHERE id NOT IN '
+      '(SELECT id FROM history ORDER BY played_at DESC, id DESC LIMIT ?)',
+      variables: [Variable.withInt(historyLimit)],
+      updates: {history},
+      updateKind: UpdateKind.delete,
+    );
+  });
 
   Future<void> clearHistory() => delete(history).go();
 
   // ---- Download ----------------------------------------------------------
 
   Stream<List<Track>> watchDownloads() => (select(downloads).join([
-        innerJoin(tracks, tracks.id.equalsExp(downloads.trackId)),
-      ])
-            ..orderBy([OrderingTerm.asc(tracks.title)]))
-          .watch()
-          .map(_tracksOf);
+    innerJoin(tracks, tracks.id.equalsExp(downloads.trackId)),
+  ])..orderBy([OrderingTerm.asc(tracks.title)])).watch().map(_tracksOf);
 
   Stream<Set<String>> watchDownloadedIds() =>
       select(downloads).watch().map((r) => r.map((d) => d.trackId).toSet());
 
-  Future<DownloadRow?> downloadFor(String trackId) =>
-      (select(downloads)..where((d) => d.trackId.equals(trackId)))
-          .getSingleOrNull();
+  Future<DownloadRow?> downloadFor(String trackId) => (select(
+    downloads,
+  )..where((d) => d.trackId.equals(trackId))).getSingleOrNull();
 
   Future<void> saveDownload(
     Track t, {
@@ -431,9 +444,9 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Map<String, dynamic>> exportData() async {
     final ids = <String>{};
-    final playlistRows = await (select(playlists)
-          ..orderBy([(p) => OrderingTerm.asc(p.createdAt)]))
-        .get();
+    final playlistRows = await (select(
+      playlists,
+    )..orderBy([(p) => OrderingTerm.asc(p.createdAt)])).get();
     final outPlaylists = <Map<String, dynamic>>[];
     for (final p in playlistRows) {
       final items = await playlistTracksOnce(p.id);
@@ -444,15 +457,15 @@ class AppDatabase extends _$AppDatabase {
         'tracks': items.map((t) => t.id).toList(),
       });
     }
-    final likedRows = await (select(liked)
-          ..orderBy([(l) => OrderingTerm.asc(l.likedAt)]))
-        .get();
-    final historyRows = await (select(history)
-          ..orderBy([(h) => OrderingTerm.asc(h.playedAt)]))
-        .get();
-    final playRows = await (select(plays)
-          ..orderBy([(p) => OrderingTerm.asc(p.playedAt)]))
-        .get();
+    final likedRows = await (select(
+      liked,
+    )..orderBy([(l) => OrderingTerm.asc(l.likedAt)])).get();
+    final historyRows = await (select(
+      history,
+    )..orderBy([(h) => OrderingTerm.asc(h.playedAt)])).get();
+    final playRows = await (select(
+      plays,
+    )..orderBy([(p) => OrderingTerm.asc(p.playedAt)])).get();
     ids
       ..addAll(likedRows.map((l) => l.trackId))
       ..addAll(historyRows.map((h) => h.trackId))
@@ -496,9 +509,11 @@ class AppDatabase extends _$AppDatabase {
         for (final p in await select(playlists).get()) p.name: p.id,
       };
       for (final p
-          in ((data['playlists'] as List?) ?? []).cast<Map<String, dynamic>>()) {
+          in ((data['playlists'] as List?) ?? [])
+              .cast<Map<String, dynamic>>()) {
         final name = p['name'] as String;
-        final id = existing[name] ??
+        final id =
+            existing[name] ??
             await createPlaylist(name, createdAt: when(p['createdAt']));
         final items = [
           for (final tid in (p['tracks'] as List).cast<String>())
@@ -525,7 +540,8 @@ class AppDatabase extends _$AppDatabase {
           in ((data['plays'] as List?) ?? []).cast<Map<String, dynamic>>()) {
         final t = byId[p['id']];
         final at = when(p['at']);
-        if (t == null || !known.add('${t.id}|${at.millisecondsSinceEpoch ~/ 1000}')) {
+        if (t == null ||
+            !known.add('${t.id}|${at.millisecondsSinceEpoch ~/ 1000}')) {
           continue;
         }
         await upsertTrack(t);

@@ -26,39 +26,43 @@ class Track {
       : 'https://img.youtube.com/vi/$id/hqdefault.jpg';
 
   MediaItem toMediaItem() => MediaItem(
-        id: id,
-        title: title,
-        artist: artist,
-        duration: durationSec > 0 ? duration : null,
-        artUri: Uri.parse(coverUrl),
-        extras: {'thumb': thumbnailUrl},
-      );
+    id: id,
+    title: title,
+    artist: artist,
+    duration: durationSec > 0 ? duration : null,
+    artUri: Uri.parse(coverUrl),
+    extras: {'thumb': thumbnailUrl},
+  );
 
   factory Track.fromMediaItem(MediaItem m) => Track(
-        id: m.id,
-        title: m.title,
-        artist: m.artist ?? '',
-        durationSec: m.duration?.inSeconds ?? 0,
-        thumbnailUrl: (m.extras?['thumb'] as String?) ??
-            'https://img.youtube.com/vi/${m.id}/mqdefault.jpg',
-      );
+    id: m.id,
+    title: m.title,
+    // Saat lirik tampil di notifikasi, kolom artist berisi baris lirik dan
+    // nama artis aslinya disimpan di extras.
+    artist: (m.extras?['artist'] as String?) ?? m.artist ?? '',
+    durationSec: m.duration?.inSeconds ?? 0,
+    thumbnailUrl:
+        (m.extras?['thumb'] as String?) ??
+        'https://img.youtube.com/vi/${m.id}/mqdefault.jpg',
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'artist': artist,
-        'duration': durationSec,
-        'thumbnail': thumbnailUrl,
-      };
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'duration': durationSec,
+    'thumbnail': thumbnailUrl,
+  };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
-        id: j['id'] as String,
-        title: (j['title'] as String?) ?? '',
-        artist: (j['artist'] as String?) ?? '',
-        durationSec: (j['duration'] as num?)?.toInt() ?? 0,
-        thumbnailUrl: (j['thumbnail'] as String?) ??
-            'https://img.youtube.com/vi/${j['id']}/mqdefault.jpg',
-      );
+    id: j['id'] as String,
+    title: (j['title'] as String?) ?? '',
+    artist: (j['artist'] as String?) ?? '',
+    durationSec: (j['duration'] as num?)?.toInt() ?? 0,
+    thumbnailUrl:
+        (j['thumbnail'] as String?) ??
+        'https://img.youtube.com/vi/${j['id']}/mqdefault.jpg',
+  );
 
   @override
   bool operator ==(Object other) => other is Track && other.id == id;

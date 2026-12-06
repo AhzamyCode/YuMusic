@@ -4,13 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/database.dart';
 import '../providers.dart';
 import 'theme.dart';
+import 'wrapped_page.dart';
 import 'widgets/home_widgets.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/track_tile.dart';
 
 void openStats(BuildContext context, StatsPeriod period) => Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => StatsPage(initial: period)));
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => StatsPage(initial: period)));
 
 /// Kartu besar di Home: lagu yang paling sering diputar 7 hari terakhir.
 class WeeklySongCard extends ConsumerWidget {
@@ -121,7 +122,8 @@ class MostPlayedRow extends ConsumerWidget {
             for (var i = 0; i < items.length; i++)
               CoverCard(
                 title: items[i].track.title,
-                subtitle: '${items[i].track.artist} · '
+                subtitle:
+                    '${items[i].track.artist} · '
                     '${s.timesShort(items[i].plays)}',
                 imageUrl: items[i].track.coverUrl,
                 onTap: () =>
@@ -156,7 +158,16 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final tracks = [for (final t in top) t.track];
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.yourStats)),
+      appBar: AppBar(
+        title: Text(s.yourStats),
+        actions: [
+          TextButton(
+            onPressed: () => openWrapped(context),
+            child: const Text('Wrapped'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       bottomNavigationBar: const SafeArea(child: MiniPlayer()),
       body: ListView(
         children: [
@@ -165,7 +176,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             child: SegmentedButton<StatsPeriod>(
               showSelectedIcon: false,
               segments: [
-                ButtonSegment(value: StatsPeriod.week, label: Text(s.periodWeek)),
+                ButtonSegment(
+                  value: StatsPeriod.week,
+                  label: Text(s.periodWeek),
+                ),
                 ButtonSegment(
                   value: StatsPeriod.month,
                   label: Text(s.periodMonth),
@@ -316,13 +330,20 @@ class _RankedTile extends StatelessWidget {
           ],
         ),
       ),
-      title: Text(stat.track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        stat.track.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(
         stat.track.artist,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Text(plays, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+      trailing: Text(
+        plays,
+        style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+      ),
     );
   }
 }

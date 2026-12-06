@@ -12,6 +12,10 @@ import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList.YouTube
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -111,6 +115,8 @@ object NewPipeBridge : MethodChannel.MethodCallHandler {
                         YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS,
                     )
                     "playlist" -> playlist(call.argument<String>("url")!!)
+                    "searchArtists" -> searchArtists(call.argument<String>("query")!!)
+                    "artist" -> artist(call.argument<String>("url")!!)
                     else -> {
                         main.post { result.notImplemented() }
                         return@execute
@@ -219,5 +225,56 @@ object NewPipeBridge : MethodChannel.MethodCallHandler {
             next = more.nextPage
         }
         return mapOf("title" to info.name, "tracks" to items.toSongs())
+    }
+
+    /** Artis YouTube Music yang cocok dengan [query]. */
+    private fun searchArtists(query: String): List<Map<String, Any?>> {
+        val extractor = YouTube.getSearchExtractor(
+            query,
+            listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS),
+            "",
+        )
+        extractor.fetchPage()
+        return extractor.initialPage.items.filterIsInstance<ChannelInfoItem>().map {
+            mapOf(
+                "url" to it.url,
+                "name" to it.name,
+                "thumbnail" to it.thumbnails.maxByOrNull { t -> t.height }?.url,
+                "subscribers" to it.subscriberCount,
+            )
+        }
+    }
+
+    /**
+     * Profil artis: foto, banner, jumlah pelanggan, deskripsi, dan rilisan
+     * (album/single) dari tab album kanalnya. Lagu populernya dicari terpisah
+     * di sisi Dart.
+     */
+    private fun artist(url: String): Map<String, Any?> {
+        val info = ChannelInfo.getInfo(YouTube, url)
+        val albumsTab = info.tabs.firstOrNull { ChannelTabs.ALBUMS in it.contentFilters }
+        val albums = albumsTab?.let { tab ->
+            runCatching {
+                ChannelTabInfo.getInfo(YouTube, tab).relatedItems
+                    .filterIsInstance<PlaylistInfoItem>()
+                    .map {
+                        mapOf(
+                            "url" to it.url,
+                            "name" to it.name,
+                            "by" to it.uploaderName.orEmpty().ifEmpty { info.name },
+                            "thumbnail" to it.thumbnails.maxByOrNull { t -> t.height }?.url,
+                        )
+                    }
+            }.onFailure { Log.w(TAG, "tab album gagal", it) }.getOrNull()
+        }.orEmpty()
+        return mapOf(
+            "url" to url,
+            "name" to info.name,
+            "avatar" to info.avatars.maxByOrNull { it.height }?.url,
+            "banner" to info.banners.maxByOrNull { it.width }?.url,
+            "subscribers" to info.subscriberCount,
+            "description" to info.description.orEmpty(),
+            "albums" to albums,
+        )
     }
 }

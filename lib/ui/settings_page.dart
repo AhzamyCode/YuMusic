@@ -57,56 +57,55 @@ class SettingsPage extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
 
     Widget header(String label) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-          child: Text(
-            label,
-            style: text.titleSmall?.copyWith(color: scheme.primary),
-          ),
-        );
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      child: Text(
+        label,
+        style: text.titleSmall?.copyWith(color: scheme.primary),
+      ),
+    );
 
     String qualityLabel(AudioQuality q) => switch (q) {
-          AudioQuality.low => s.qualityLow,
-          AudioQuality.medium => s.qualityMedium,
-          AudioQuality.high => s.qualityHigh,
-        };
+      AudioQuality.low => s.qualityLow,
+      AudioQuality.medium => s.qualityMedium,
+      AudioQuality.high => s.qualityHigh,
+    };
 
     Widget choice<T>({
       required String title,
       required T value,
       required Map<T, String> options,
       required ValueChanged<T> onChanged,
-    }) =>
-        ListTile(
-          title: Text(title),
-          subtitle: Text(options[value] ?? ''),
-          onTap: () async {
-            final picked = await showDialog<T>(
-              context: context,
-              builder: (ctx) => SimpleDialog(
-                title: Text(title),
-                children: [
-                  for (final e in options.entries)
-                    SimpleDialogOption(
-                      onPressed: () => Navigator.pop(ctx, e.key),
-                      child: Row(
-                        children: [
-                          Icon(
-                            e.key == value
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_off,
-                            color: e.key == value ? scheme.primary : null,
-                          ),
-                          const SizedBox(width: 16),
-                          Text(e.value),
-                        ],
+    }) => ListTile(
+      title: Text(title),
+      subtitle: Text(options[value] ?? ''),
+      onTap: () async {
+        final picked = await showDialog<T>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: Text(title),
+            children: [
+              for (final e in options.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, e.key),
+                  child: Row(
+                    children: [
+                      Icon(
+                        e.key == value
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        color: e.key == value ? scheme.primary : null,
                       ),
-                    ),
-                ],
-              ),
-            );
-            if (picked != null) onChanged(picked);
-          },
+                      const SizedBox(width: 16),
+                      Text(e.value),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         );
+        if (picked != null) onChanged(picked);
+      },
+    );
 
     final qualities = {for (final q in AudioQuality.values) q: qualityLabel(q)};
 
@@ -161,6 +160,13 @@ class SettingsPage extends ConsumerWidget {
             subtitle: Text(s.autoRadioDesc),
             value: settings.autoRadio,
             onChanged: (v) => notifier.set(settings.copyWith(autoRadio: v)),
+          ),
+          SwitchListTile(
+            title: Text(s.lyricsNotification),
+            subtitle: Text(s.lyricsNotificationDesc),
+            value: settings.lyricsInNotification,
+            onChanged: (v) =>
+                notifier.set(settings.copyWith(lyricsInNotification: v)),
           ),
           SwitchListTile(
             title: Text(s.songsOnly),

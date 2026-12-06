@@ -6,6 +6,7 @@ import '../providers.dart';
 import 'remote_tracks_page.dart';
 import 'settings_page.dart';
 import 'stats_page.dart';
+import 'wrapped_page.dart';
 import 'widgets/home_widgets.dart';
 
 class HomePage extends ConsumerWidget {
@@ -16,8 +17,9 @@ class HomePage extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final handler = ref.read(audioHandlerProvider);
     final theme = Theme.of(context);
-    final recent =
-        (ref.watch(historyProvider).value ?? const <Track>[]).take(12).toList();
+    final recent = (ref.watch(historyProvider).value ?? const <Track>[])
+        .take(12)
+        .toList();
     final seeds = ref.watch(seedsProvider).value ?? const <Track>[];
     final playlists = ref.watch(recommendedPlaylistsProvider);
 
@@ -56,6 +58,7 @@ class HomePage extends ConsumerWidget {
               ),
             ),
             const WeeklySongCard(),
+            const WrappedBanner(),
             if (recent.isNotEmpty) ...[
               SectionHeader(s.recentlyPlayed),
               CardRow(
@@ -87,8 +90,10 @@ class HomePage extends ConsumerWidget {
                             coverUrl: seed.coverUrl,
                             // Mix YouTube Music milik lagu acuan: isinya
                             // segenre dengan lagu itu.
-                            loader: (source) async =>
-                                [seed, ...await source.related(seed)],
+                            loader: (source) async => [
+                              seed,
+                              ...await source.related(seed),
+                            ],
                           ),
                         ),
                       ),

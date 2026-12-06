@@ -42,3 +42,37 @@ List<PlaylistLink> rankAlbums(List<PlaylistLink> albums, String query) {
     });
   return [for (final (_, album) in indexed) album];
 }
+
+/// Apakah [credits] (mis. "Tulus, Hindia" atau "Tulus & Hindia") memuat
+/// [artist] sebagai nama utuh.
+bool creditsArtist(String credits, String artist) {
+  final name = normalize(artist);
+  if (name.isEmpty) return false;
+  return ' ${normalize(credits)} '.contains(' $name ');
+}
+
+/// Lagu populer artis dari hasil pencarian namanya: hanya yang memang
+/// dinyanyikan artis itu. Bila tidak ada yang cocok (nama ditulis lain),
+/// hasil pencarian dipakai apa adanya.
+List<Track> artistSongs(List<Track> results, String artist) {
+  final songs = dedupeTracks(results);
+  final own = [
+    for (final t in songs)
+      if (creditsArtist(t.artist, artist)) t,
+  ];
+  return own.isNotEmpty ? own : songs;
+}
+
+/// Artis dengan nama yang sama persis lebih dulu; selain itu urutan dari
+/// YouTube Music.
+ArtistLink? pickArtist(List<ArtistLink> artists, String name) {
+  final wanted = normalize(name);
+  return artists.where((a) => normalize(a.name) == wanted).firstOrNull ??
+      artists.firstOrNull;
+}
+
+/// Artis utama dari kredit seperti "Tulus, Hindia" atau "Tulus feat. Hindia".
+String mainArtist(String credits) => credits
+    .split(RegExp(r',|&| feat\.? | ft\.? | x ', caseSensitive: false))
+    .first
+    .trim();

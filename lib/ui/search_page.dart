@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/strings.dart';
 import '../providers.dart';
+import 'artist_page.dart';
 import 'widgets/home_widgets.dart';
 import 'widgets/track_tile.dart';
 
@@ -63,12 +64,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Widget _home(S s) => ListView(
-        children: [
-          SectionHeader(s.browse),
-          const GenreGrid(),
-          const SizedBox(height: 24),
-        ],
-      );
+    children: [
+      SectionHeader(s.browse),
+      const GenreGrid(),
+      const SizedBox(height: 24),
+    ],
+  );
 
   Widget _results(S s) {
     final results = ref.watch(searchProvider(_query));
@@ -90,6 +91,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         final handler = ref.read(audioHandlerProvider);
         return ListView(
           children: [
+            if (results.artists.isNotEmpty) ...[
+              SectionHeader(s.artistsTitle),
+              CardRow(
+                height: 150,
+                children: [
+                  for (final artist in results.artists.take(8))
+                    ArtistCard(artist),
+                ],
+              ),
+            ],
             if (results.albums.isNotEmpty) ...[
               SectionHeader(s.albums),
               CardRow(

@@ -69,7 +69,10 @@ String cleanTitle(String title, String artist) {
     );
     t = t.replaceFirst(prefix, '');
   }
-  return t.replaceAll(RegExp(r'\s+'), ' ').replaceAll(RegExp(r'[-–—|\s]+$'), '').trim();
+  return t
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'[-–—|\s]+$'), '')
+      .trim();
 }
 
 /// Mengambil lirik dari LRCLIB. Mengembalikan null bila tidak ditemukan.
@@ -77,10 +80,12 @@ Future<Lyrics?> fetchLyrics(Track track, {http.Client? client}) async {
   final c = client ?? http.Client();
   try {
     final q = '${cleanTitle(track.title, track.artist)} ${track.artist}'.trim();
-    final res = await c.get(
-      Uri.https('lrclib.net', '/api/search', {'q': q}),
-      headers: {'User-Agent': 'Yumusic (open source music player)'},
-    ).timeout(const Duration(seconds: 10));
+    final res = await c
+        .get(
+          Uri.https('lrclib.net', '/api/search', {'q': q}),
+          headers: {'User-Agent': 'Yumusic (open source music player)'},
+        )
+        .timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) return null;
     final list = (jsonDecode(utf8.decode(res.bodyBytes)) as List)
         .cast<Map<String, dynamic>>();
@@ -109,4 +114,26 @@ Future<Lyrics?> fetchLyrics(Track track, {http.Client? client}) async {
   } finally {
     if (client == null) c.close();
   }
+}
+
+final _cache = <String, Future<Lyrics?>>{};
+
+/// Lirik [track], disimpan per lagu supaya layar lirik dan notifikasi tidak
+/// mengambilnya dua kali. Yang gagal (mis. koneksi putus) dicoba lagi nanti.
+Future<Lyrics?> lyricsFor(Track track) {
+  final cached = _cache[track.id];
+  if (cached != null) return cached;
+  if (_cache.length >= 50) _cache.remove(_cache.keys.first);
+  final future = fetchLyrics(track);
+  future.then<void>((_) {}, onError: (Object _) => _cache.remove(track.id));
+  return _cache[track.id] = future;
+}
+
+/// Baris yang sedang dinyanyikan di [position]; null sebelum baris pertama
+/// atau saat jeda tanpa teks.
+String? lyricLineAt(List<LyricLine> lines, Duration position) {
+  final i = lines.lastIndexWhere((l) => l.time <= position);
+  if (i < 0) return null;
+  final text = lines[i].text.trim();
+  return text.isEmpty ? null : text;
 }

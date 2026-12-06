@@ -14,6 +14,7 @@ class Settings {
     this.downloadWifiOnly = true,
     this.autoRadio = true,
     this.songsOnly = true,
+    this.lyricsInNotification = true,
   });
 
   final ThemeMode themeMode;
@@ -27,6 +28,9 @@ class Settings {
   final bool autoRadio;
   final bool songsOnly;
 
+  /// Baris lirik yang sedang dinyanyikan tampil di notifikasi.
+  final bool lyricsInNotification;
+
   Settings copyWith({
     ThemeMode? themeMode,
     bool? dynamicColor,
@@ -36,17 +40,18 @@ class Settings {
     bool? downloadWifiOnly,
     bool? autoRadio,
     bool? songsOnly,
-  }) =>
-      Settings(
-        themeMode: themeMode ?? this.themeMode,
-        dynamicColor: dynamicColor ?? this.dynamicColor,
-        language: language ?? this.language,
-        qualityWifi: qualityWifi ?? this.qualityWifi,
-        qualityMobile: qualityMobile ?? this.qualityMobile,
-        downloadWifiOnly: downloadWifiOnly ?? this.downloadWifiOnly,
-        autoRadio: autoRadio ?? this.autoRadio,
-        songsOnly: songsOnly ?? this.songsOnly,
-      );
+    bool? lyricsInNotification,
+  }) => Settings(
+    themeMode: themeMode ?? this.themeMode,
+    dynamicColor: dynamicColor ?? this.dynamicColor,
+    language: language ?? this.language,
+    qualityWifi: qualityWifi ?? this.qualityWifi,
+    qualityMobile: qualityMobile ?? this.qualityMobile,
+    downloadWifiOnly: downloadWifiOnly ?? this.downloadWifiOnly,
+    autoRadio: autoRadio ?? this.autoRadio,
+    songsOnly: songsOnly ?? this.songsOnly,
+    lyricsInNotification: lyricsInNotification ?? this.lyricsInNotification,
+  );
 }
 
 /// Dipakai juga oleh audio handler (di luar Riverpod), jadi dibuat sebagai
@@ -65,8 +70,11 @@ class SettingsStore extends ValueNotifier<Settings> {
       themeMode: _enum(ThemeMode.values, p.getString('themeMode'), d.themeMode),
       dynamicColor: p.getBool('dynamicColor') ?? d.dynamicColor,
       language: p.getString('language') ?? d.language,
-      qualityWifi:
-          _enum(AudioQuality.values, p.getString('qualityWifi'), d.qualityWifi),
+      qualityWifi: _enum(
+        AudioQuality.values,
+        p.getString('qualityWifi'),
+        d.qualityWifi,
+      ),
       qualityMobile: _enum(
         AudioQuality.values,
         p.getString('qualityMobile'),
@@ -75,6 +83,8 @@ class SettingsStore extends ValueNotifier<Settings> {
       downloadWifiOnly: p.getBool('downloadWifiOnly') ?? d.downloadWifiOnly,
       autoRadio: p.getBool('autoRadio') ?? d.autoRadio,
       songsOnly: p.getBool('songsOnly') ?? d.songsOnly,
+      lyricsInNotification:
+          p.getBool('lyricsInNotification') ?? d.lyricsInNotification,
     );
   }
 
@@ -88,6 +98,7 @@ class SettingsStore extends ValueNotifier<Settings> {
       ..setString('qualityMobile', s.qualityMobile.name)
       ..setBool('downloadWifiOnly', s.downloadWifiOnly)
       ..setBool('autoRadio', s.autoRadio)
-      ..setBool('songsOnly', s.songsOnly);
+      ..setBool('songsOnly', s.songsOnly)
+      ..setBool('lyricsInNotification', s.lyricsInNotification);
   }
 }

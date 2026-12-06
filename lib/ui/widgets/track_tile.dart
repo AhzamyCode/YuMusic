@@ -2,9 +2,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/search_rank.dart';
 import '../../models/track.dart';
 import '../../player/downloads.dart';
 import '../../providers.dart';
+import '../artist_page.dart';
 import '../dialogs.dart';
 
 class Cover extends StatelessWidget {
@@ -56,13 +58,15 @@ class TrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final isCurrent =
-        ref.watch(currentTrackProvider.select((t) => t?.id == track.id));
+    final isCurrent = ref.watch(
+      currentTrackProvider.select((t) => t?.id == track.id),
+    );
     final isDownloaded = ref.watch(
       downloadedIdsProvider.select((d) => d.value?.contains(track.id) ?? false),
     );
-    final progress =
-        ref.watch(downloadManagerProvider.select((m) => m[track.id]));
+    final progress = ref.watch(
+      downloadManagerProvider.select((m) => m[track.id]),
+    );
 
     return ListTile(
       leading: Cover(url: track.thumbnailUrl),
@@ -211,6 +215,16 @@ void showTrackMenu(BuildContext context, Track track, {int? playlistId}) {
                   }
                 },
               ),
+              if (track.artist.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(s.goToArtist),
+                  subtitle: Text(mainArtist(track.artist)),
+                  onTap: () {
+                    close();
+                    openArtist(context, name: mainArtist(track.artist));
+                  },
+                ),
               if (playlistId != null)
                 ListTile(
                   leading: const Icon(Icons.remove_circle_outline),

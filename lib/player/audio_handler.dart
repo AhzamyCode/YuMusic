@@ -15,6 +15,7 @@ import '../data/database.dart';
 import '../data/recommend.dart';
 import '../data/settings.dart';
 import '../models/track.dart';
+import '../source/lyrics.dart';
 import '../source/music_source.dart';
 import 'sleep.dart';
 
@@ -32,7 +33,8 @@ class PlayerError {
 Future<AudioQuality> currentQuality(Settings s) async {
   try {
     final c = await Connectivity().checkConnectivity();
-    final unmetered = c.contains(ConnectivityResult.wifi) ||
+    final unmetered =
+        c.contains(ConnectivityResult.wifi) ||
         c.contains(ConnectivityResult.ethernet);
     return unmetered ? s.qualityWifi : s.qualityMobile;
   } catch (_) {
@@ -59,6 +61,9 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   static const _stateKey = 'player_state';
   static const _maxFailures = 3;
+
+  /// Berapa kali satu lagu boleh dimuat ulang setelah error di tengah lagu.
+  static const _maxRetries = 3;
 
   // Server audio YouTube mengharapkan user-agent yang sama dengan yang dipakai
   // saat URL-nya dicari.
@@ -97,13 +102,51 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
   Duration _pendingPosition = Duration.zero;
   int _loadToken = 0;
   int _failures = 0;
-  bool _retriedCurrent = false;
+  int _retries = 0;
   bool _fetchingRadio = false;
 
   /// Lagu yang terakhir dipilih pengguna sendiri. Radio mengambil dari mix
   /// lagu ini, bukan dari lagu radio terakhir, supaya genrenya tidak bergeser
   /// makin jauh tiap kali antrean diperpanjang.
   MediaItem? _radioSeed;
+
+  /// Lirik sinkron lagu yang sedang diputar, untuk notifikasi.
+  List<LyricLine>? _lyricLines;
+
+  /// Baris lirik yang sedang tampil di notifikasi.
+  String? _shownLine;
+
+  /// [item] dengan baris lirik saat ini di kolom artist, yang ditampilkan
+  /// notifikasi dan lock screen. Nama artis asli disimpan di extras.
+  MediaItem? _withLyric(MediaItem? item) {
+    final line = _shownLine;
+    if (item == null || line == null) return item;
+    return item.copyWith(
+      artist: line,
+      displaySubtitle: line,
+      extras: {...?item.extras, 'artist': item.artist},
+    );
+  }
+
+  void _loadLyrics(MediaItem item) {
+    _lyricLines = null;
+    if (!settings.value.lyricsInNotification) return;
+    lyricsFor(Track.fromMediaItem(item)).then((l) {
+      if (_current?.id == item.id) _lyricLines = l?.synced;
+    }, onError: (Object _) {});
+  }
+
+  void _updateLyricLine(Duration position) {
+    final item = _current;
+    if (item == null || !_loaded) return;
+    final lines = _lyricLines;
+    final line = lines == null || !settings.value.lyricsInNotification
+        ? null
+        : lyricLineAt(lines, position);
+    if (line == _shownLine) return;
+    _shownLine = line;
+    mediaItem.add(_withLyric(item));
+  }
 
   /// Lagu yang putarannya sudah dicatat sejak terakhir dimuat.
   String? _countedId;
@@ -158,6 +201,7 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
     _countedId = item.id;
     unawaited(db.recordPlay(item.id));
   }
+
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
 
   MediaItem? get _current =>
@@ -168,13 +212,15 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
     await session.configure(const AudioSessionConfiguration.music());
     session.becomingNoisyEventStream.listen((_) => pause());
 
-    _player.playbackEventStream.listen(
-      (_) => _broadcast(),
-      onError: (Object e, StackTrace _) {
-        debugPrint('Yumusic: error pemutaran: $e');
-        _onPlaybackError(e);
-      },
-    );
+    // Sejak just_audio 0.10, error pemutaran dikirim lewat errorStream, bukan
+    // lewat onError playbackEventStream. Dulu error di tengah lagu (URL
+    // kedaluwarsa, koneksi putus sebentar) tidak pernah tertangkap, jadi lagu
+    // berhenti sendiri tanpa dicoba ulang.
+    _player.playbackEventStream.listen((_) => _broadcast(), onError: (_) {});
+    _player.errorStream.listen((e) {
+      debugPrint('Yumusic: error pemutaran: $e');
+      unawaited(_onPlaybackError(e));
+    });
     _player.playingStream.listen((_) {
       _broadcast();
       _save(force: true);
@@ -182,12 +228,13 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.positionStream.listen((position) {
       _save();
       _countPlay(position);
+      _updateLyricLine(position);
     });
     _player.durationStream.listen((d) {
       final item = _current;
       if (d == null || item == null || !_loaded || item.duration == d) return;
       _items[_index] = item.copyWith(duration: d);
-      mediaItem.add(_items[_index]);
+      mediaItem.add(_withLyric(_items[_index]));
       queue.add(List.of(_items));
     });
     _player.processingStateStream.listen((s) {
@@ -216,15 +263,15 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
         processingState: _resolving
             ? AudioProcessingState.loading
             : !_loaded
-                // Idle = belum ada yang dimuat; service & notifikasi boleh mati.
-                ? AudioProcessingState.idle
-                : switch (_player.processingState) {
-                    ProcessingState.idle => AudioProcessingState.idle,
-                    ProcessingState.loading => AudioProcessingState.loading,
-                    ProcessingState.buffering => AudioProcessingState.buffering,
-                    ProcessingState.ready => AudioProcessingState.ready,
-                    ProcessingState.completed => AudioProcessingState.completed,
-                  },
+            // Idle = belum ada yang dimuat; service & notifikasi boleh mati.
+            ? AudioProcessingState.idle
+            : switch (_player.processingState) {
+                ProcessingState.idle => AudioProcessingState.idle,
+                ProcessingState.loading => AudioProcessingState.loading,
+                ProcessingState.buffering => AudioProcessingState.buffering,
+                ProcessingState.ready => AudioProcessingState.ready,
+                ProcessingState.completed => AudioProcessingState.completed,
+              },
         playing: playing,
         updatePosition: _loaded ? _player.position : _pendingPosition,
         bufferedPosition: _loaded ? _player.bufferedPosition : Duration.zero,
@@ -240,7 +287,7 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   void _publishQueue() {
     queue.add(List.of(_items));
-    mediaItem.add(_current);
+    mediaItem.add(_withLyric(_current));
     _broadcast();
     _save(force: true);
   }
@@ -277,10 +324,12 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
           .toList();
       final i = (j['index'] as num?)?.toInt() ?? -1;
       _index = _items.isEmpty ? -1 : i.clamp(0, _items.length - 1);
-      _pendingPosition =
-          Duration(milliseconds: (j['position'] as num?)?.toInt() ?? 0);
+      _pendingPosition = Duration(
+        milliseconds: (j['position'] as num?)?.toInt() ?? 0,
+      );
       _shuffle = j['shuffle'] == true;
-      _repeat = AudioServiceRepeatMode.values
+      _repeat =
+          AudioServiceRepeatMode.values
               .where((r) => r.name == j['repeat'])
               .firstOrNull ??
           AudioServiceRepeatMode.none;
@@ -321,10 +370,12 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
     _resolving = true;
     _pendingPosition = position;
     if (!isRetry) {
-      _retriedCurrent = false;
+      _retries = 0;
       _countedId = null;
+      _shownLine = null;
+      _loadLyrics(item);
     }
-    mediaItem.add(item);
+    mediaItem.add(_withLyric(item));
     _broadcast();
     try {
       // Diamkan lagu sebelumnya supaya tidak terus bunyi selama URL dicari.
@@ -365,7 +416,15 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
     _remember(item.title, error);
     source.invalidate(item.id);
     _failures++;
-    final next = _nextIndex();
+    var next = _nextIndex();
+    // Lagu terakhir di antrean gagal: coba isi antrean dengan lagu terkait
+    // dulu, jangan langsung berhenti.
+    if (next == null &&
+        _failures < _maxFailures &&
+        settings.value.autoRadio &&
+        await _extendWithRadio()) {
+      next = _nextIndex();
+    }
     if (_failures >= _maxFailures || next == null || next == _index) {
       _failures = 0;
       _errors.add(PlayerError(PlayerErrorKind.stopped, item.title, detail));
@@ -381,15 +440,24 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
   /// lanjut dari posisi terakhir.
   Future<void> _onPlaybackError(Object error) async {
     final item = _current;
+    // Error saat memuat (_loaded masih false) sudah ditangani _load sendiri.
     if (item == null || !_loaded) return;
+    final position = _player.position;
+    final index = _index;
+    _loaded = false;
+    _pendingPosition = position;
+    _remember(item.title, error);
     source.invalidate(item.id);
-    if (!_retriedCurrent) {
-      _retriedCurrent = true;
-      await _load(_index, position: _player.position, isRetry: true);
-    } else {
-      _loaded = false;
-      await _failed(item, error);
-    }
+    if (_retries >= _maxRetries) return _failed(item, error);
+    _retries++;
+    // Tunggu sebentar supaya koneksi yang putus sesaat sempat pulih.
+    _resolving = true;
+    _broadcast();
+    final token = _loadToken;
+    await Future<void>.delayed(Duration(seconds: _retries));
+    // Pengguna memilih lagu lain atau menekan pause selama menunggu.
+    if (token != _loadToken || !_resolving || _index != index) return;
+    await _load(index, position: position, isRetry: true);
   }
 
   int? _nextIndex() {
@@ -399,6 +467,22 @@ class YuAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> _onCompleted() async {
+    // Server YouTube kadang menutup koneksi sebelum lagu habis, dan pemutar
+    // menganggapnya selesai. Bila masih jauh dari akhir, lanjutkan dari posisi
+    // itu dengan URL baru alih-alih berhenti atau pindah lagu.
+    // Hanya durasi stream sebenarnya; durasi dari metadata bisa meleset.
+    final duration = _player.duration;
+    final position = _player.position;
+    if (duration != null &&
+        duration - position > const Duration(seconds: 10) &&
+        _retries < _maxRetries) {
+      return _onPlaybackError(
+        StateError(
+          'stream berakhir di ${position.inSeconds}s '
+          'dari ${duration.inSeconds}s',
+        ),
+      );
+    }
     if (sleepTimer.value?.endOfTrack ?? false) {
       sleepTimer.value = null;
       await _player.pause();

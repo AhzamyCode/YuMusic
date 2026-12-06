@@ -53,29 +53,29 @@ class NewPipeSource implements MusicSource {
       .trim();
 
   static List<Track> _tracks(Object? raw) => [
-        for (final m in (raw as List).cast<Map<Object?, Object?>>())
-          Track(
-            id: m['id']! as String,
-            title: (m['title'] as String?) ?? '',
-            artist: cleanArtist((m['artist'] as String?) ?? ''),
-            durationSec: ((m['duration'] as num?) ?? 0).toInt(),
-            thumbnailUrl: (m['thumbnail'] as String?) ??
-                'https://img.youtube.com/vi/${m['id']}/mqdefault.jpg',
-          ),
-      ];
+    for (final m in (raw as List).cast<Map<Object?, Object?>>())
+      Track(
+        id: m['id']! as String,
+        title: (m['title'] as String?) ?? '',
+        artist: cleanArtist((m['artist'] as String?) ?? ''),
+        durationSec: ((m['duration'] as num?) ?? 0).toInt(),
+        thumbnailUrl:
+            (m['thumbnail'] as String?) ??
+            'https://img.youtube.com/vi/${m['id']}/mqdefault.jpg',
+      ),
+  ];
 
   @override
   Future<List<Track>> search(String query, {bool songsOnly = true}) async {
     final key = '$songsOnly|${query.trim().toLowerCase()}';
     final cached = _searches[key];
-    if (cached != null &&
-        DateTime.now().difference(cached.at) < _searchTtl) {
+    if (cached != null && DateTime.now().difference(cached.at) < _searchTtl) {
       return cached.items;
     }
-    final raw = await _channel.invokeMethod<Object>(
-      'search',
-      {'query': query, 'songsOnly': songsOnly},
-    );
+    final raw = await _channel.invokeMethod<Object>('search', {
+      'query': query,
+      'songsOnly': songsOnly,
+    });
     final items = _tracks(raw);
     _searches[key] = (items: items, at: DateTime.now());
     return items;
@@ -91,22 +91,24 @@ class NewPipeSource implements MusicSource {
     }
     // Lagu yang sedang dicari (disiapkan lebih dulu, lalu di-tap) ditunggu,
     // bukan dicari dua kali.
-    return _pending[key] ??= _lookup(trackId, quality).then((stream) {
-      _streams[key] = stream;
-      return stream;
-      // Blok, bukan `=>`: remove() mengembalikan future ini sendiri, dan
-      // whenComplete akan menunggunya, yaitu menunggu dirinya sendiri.
-    }).whenComplete(() {
-      _pending.remove(key);
-    });
+    return _pending[key] ??= _lookup(trackId, quality)
+        .then((stream) {
+          _streams[key] = stream;
+          return stream;
+          // Blok, bukan `=>`: remove() mengembalikan future ini sendiri, dan
+          // whenComplete akan menunggunya, yaitu menunggu dirinya sendiri.
+        })
+        .whenComplete(() {
+          _pending.remove(key);
+        });
   }
 
   Future<ResolvedStream> _lookup(String trackId, AudioQuality quality) async {
     try {
-      final raw = await _channel.invokeMapMethod<String, Object?>(
-        'resolve',
-        {'id': trackId, 'quality': quality.name},
-      );
+      final raw = await _channel.invokeMapMethod<String, Object?>('resolve', {
+        'id': trackId,
+        'quality': quality.name,
+      });
       final url = raw!['url']! as String;
       return ResolvedStream(
         url: Uri.parse(url),
@@ -164,7 +166,9 @@ class NewPipeSource implements MusicSource {
           final resumed = written > 0 && response.statusCode == 206;
           if (!resumed) written = 0;
           final length = response.contentLength;
-          final total = length == null ? null : (resumed ? written : 0) + length;
+          final total = length == null
+              ? null
+              : (resumed ? written : 0) + length;
           final sink = part.openWrite(
             mode: resumed ? FileMode.append : FileMode.write,
           );
@@ -211,27 +215,60 @@ class NewPipeSource implements MusicSource {
       _lists('searchAlbums', query);
 
   Future<List<PlaylistLink>> _lists(String method, String query) async {
+    final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(method, {
+      'query': query,
+    });
+    return _links(raw);
+  }
+
+  static List<PlaylistLink> _links(Object? raw) => [
+    for (final m in ((raw as List?) ?? const []).cast<Map<Object?, Object?>>())
+      PlaylistLink(
+        url: m['url']! as String,
+        name: (m['name'] as String?) ?? '',
+        by: cleanArtist((m['by'] as String?) ?? ''),
+        thumbnailUrl: m['thumbnail'] as String?,
+      ),
+  ];
+
+  @override
+  Future<List<ArtistLink>> searchArtists(String query) async {
     final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
-      method,
+      'searchArtists',
       {'query': query},
     );
     return [
       for (final m in raw ?? const <Map<Object?, Object?>>[])
-        PlaylistLink(
+        ArtistLink(
           url: m['url']! as String,
-          name: (m['name'] as String?) ?? '',
-          by: (m['by'] as String?) ?? '',
+          name: cleanArtist((m['name'] as String?) ?? ''),
           thumbnailUrl: m['thumbnail'] as String?,
+          subscribers: ((m['subscribers'] as num?) ?? -1).toInt(),
         ),
     ];
   }
 
   @override
-  Future<RemotePlaylist> playlist(String url) async {
-    final raw = await _channel.invokeMapMethod<String, Object?>(
-      'playlist',
-      {'url': url.trim()},
+  Future<ArtistProfile> artist(String url) async {
+    final m = await _channel.invokeMapMethod<String, Object?>('artist', {
+      'url': url,
+    });
+    return ArtistProfile(
+      url: url,
+      name: cleanArtist((m?['name'] as String?) ?? ''),
+      avatarUrl: m?['avatar'] as String?,
+      bannerUrl: m?['banner'] as String?,
+      subscribers: ((m?['subscribers'] as num?) ?? -1).toInt(),
+      description: (m?['description'] as String?) ?? '',
+      albums: _links(m?['albums']),
     );
+  }
+
+  @override
+  Future<RemotePlaylist> playlist(String url) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('playlist', {
+      'url': url.trim(),
+    });
     return RemotePlaylist(
       title: (raw?['title'] as String?) ?? '',
       tracks: _tracks(raw?['tracks'] ?? const []),

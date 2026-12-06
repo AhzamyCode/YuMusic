@@ -44,6 +44,44 @@ class PlaylistLink {
   final String? thumbnailUrl;
 }
 
+/// Artis di hasil pencarian; profilnya dibuka lewat [MusicSource.artist].
+class ArtistLink {
+  const ArtistLink({
+    required this.url,
+    required this.name,
+    this.thumbnailUrl,
+    this.subscribers = -1,
+  });
+  final String url;
+  final String name;
+  final String? thumbnailUrl;
+
+  /// -1 bila tidak diketahui.
+  final int subscribers;
+}
+
+/// Profil artis. Lagu populernya diambil terpisah lewat pencarian.
+class ArtistProfile {
+  const ArtistProfile({
+    required this.url,
+    required this.name,
+    this.avatarUrl,
+    this.bannerUrl,
+    this.subscribers = -1,
+    this.description = '',
+    this.albums = const [],
+  });
+  final String url;
+  final String name;
+  final String? avatarUrl;
+  final String? bannerUrl;
+  final int subscribers;
+  final String description;
+
+  /// Album dan single, dibuka lewat [MusicSource.playlist].
+  final List<PlaylistLink> albums;
+}
+
 /// Lagunya ada tapi tidak punya audio yang bisa diputar (dihapus, diblokir,
 /// dibatasi umur). Tidak ada gunanya dicoba ulang; langsung ke lagu berikutnya.
 class NoAudioException implements Exception {
@@ -88,6 +126,12 @@ abstract class MusicSource {
   /// Album YouTube Music yang cocok dengan [query]; isinya dibuka dengan
   /// [playlist].
   Future<List<PlaylistLink>> searchAlbums(String query);
+
+  /// Artis YouTube Music yang cocok dengan [query].
+  Future<List<ArtistLink>> searchArtists(String query);
+
+  /// Profil artis dari link kanalnya.
+  Future<ArtistProfile> artist(String url);
 
   /// Mengambil playlist publik dari link.
   Future<RemotePlaylist> playlist(String url);

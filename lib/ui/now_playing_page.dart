@@ -2,9 +2,11 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/search_rank.dart';
 import '../models/track.dart';
 import '../providers.dart';
 import '../source/lyrics.dart';
+import 'artist_page.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/sleep_timer.dart';
 import 'widgets/track_tile.dart';
@@ -124,12 +126,19 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> {
                           style: text.titleLarge,
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          track.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodyLarge
-                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        GestureDetector(
+                          onTap: () => openArtist(
+                            context,
+                            name: mainArtist(track.artist),
+                          ),
+                          child: Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyLarge?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -195,15 +204,11 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage> {
                     color: repeat == AudioServiceRepeatMode.none
                         ? scheme.onSurfaceVariant
                         : scheme.primary,
-                    onPressed: () => handler.setRepeatMode(
-                      switch (repeat) {
-                        AudioServiceRepeatMode.none =>
-                          AudioServiceRepeatMode.all,
-                        AudioServiceRepeatMode.all =>
-                          AudioServiceRepeatMode.one,
-                        _ => AudioServiceRepeatMode.none,
-                      },
-                    ),
+                    onPressed: () => handler.setRepeatMode(switch (repeat) {
+                      AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+                      AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
+                      _ => AudioServiceRepeatMode.none,
+                    }),
                   ),
                 ],
               ),
@@ -245,8 +250,10 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     final position = ref.watch(positionProvider).value ?? Duration.zero;
     final total = widget.track.duration.inMilliseconds.toDouble();
     final max = total > 0 ? total : 1.0;
-    final value =
-        (_dragging ?? position.inMilliseconds.toDouble()).clamp(0.0, max);
+    final value = (_dragging ?? position.inMilliseconds.toDouble()).clamp(
+      0.0,
+      max,
+    );
     final style = Theme.of(context).textTheme.bodySmall;
 
     return Column(
@@ -400,8 +407,8 @@ class _SyncedLyrics extends ConsumerStatefulWidget {
 }
 
 class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
-  static const _lineExtent = 44.0;
   final _controller = ScrollController();
+  late final _keys = List.generate(widget.lines.length, (_) => GlobalKey());
   int _active = -1;
 
   @override
@@ -417,43 +424,55 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
     if (active != _active) {
       _active = active;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_controller.hasClients) return;
-        final view = _controller.position.viewportDimension;
-        final target = (active * _lineExtent - view / 2 + _lineExtent / 2)
-            .clamp(0.0, _controller.position.maxScrollExtent);
-        _controller.animateTo(
-          target,
+        // Tinggi tiap baris berbeda (baris panjang turun ke bawah), jadi baris
+        // aktif dicari lewat key-nya lalu digulir ke tengah.
+        final line = active < 0 ? null : _keys[active].currentContext;
+        if (line == null || !line.mounted) return;
+        Scrollable.ensureVisible(
+          line,
+          alignment: 0.5,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
       });
     }
 
-    return ListView.builder(
+    return SingleChildScrollView(
       controller: _controller,
-      itemExtent: _lineExtent,
-      itemCount: widget.lines.length,
-      itemBuilder: (_, i) {
-        final line = widget.lines[i];
-        final isActive = i == active;
-        return InkWell(
-          onTap: () => ref.read(audioHandlerProvider).seek(line.time),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              line.text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: widget.text.titleMedium?.copyWith(
-                fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-                color: isActive
-                    ? widget.scheme.primary
-                    : widget.scheme.onSurfaceVariant,
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < widget.lines.length; i++)
+            InkWell(
+              key: _keys[i],
+              borderRadius: BorderRadius.circular(8),
+              onTap: () =>
+                  ref.read(audioHandlerProvider).seek(widget.lines[i].time),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                // Baris panjang turun ke baris berikutnya per kata, tidak
+                // dipotong dengan "...".
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  style: widget.text.titleMedium!.copyWith(
+                    height: 1.35,
+                    fontWeight: i == active
+                        ? FontWeight.bold
+                        : FontWeight.normal,
+                    color: i == active
+                        ? widget.scheme.primary
+                        : widget.scheme.onSurfaceVariant,
+                  ),
+                  child: Text(
+                    widget.lines[i].text.isEmpty ? '♪' : widget.lines[i].text,
+                    softWrap: true,
+                  ),
+                ),
               ),
             ),
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
